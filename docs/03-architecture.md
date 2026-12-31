@@ -25,16 +25,21 @@ flowchart TB
   subgraph CORE["grade_core (no SDL)"]
     API["Game.h / Game.cpp<br/>startGame, queueInput, updateGame, viewGame"]
     SYS["Systems.cpp<br/>16 systems"]
+    LEC["Lecturer.h / .cpp<br/>plays for the player"]
     CFG["GameConfig.h<br/>all numbers"]
     DEF["GradeDefense.h / .cpp<br/>components, masks, creation"]
     ENG["Engine.h<br/>thin adapter"]
   end
   BAGEL["third_party/bagel/bagel.h"]
+  NET["ai_training/<br/>sim.h, net.h"]
   MAIN --> API
   MAIN --> REN
   MAIN --> SND
   REN --> ENG
   API --> SYS
+  API --> LEC
+  LEC -- clicks --> API
+  LEC --> NET
   SYS --> CFG
   SYS --> ENG
   ENG --> DEF
@@ -54,6 +59,7 @@ flowchart TB
 | `src/Game.h`, `src/Game.cpp` | הממשק החיצוני, בניית הלוח וסדר העדכון |
 | `src/GameConfig.h` | כל המספרים: מידות, מחירים, מהירויות וגלים |
 | `src/Engine.h` | הפונקציות שדרכן המערכות פונות למנוע |
+| `src/Lecturer.h`, `src/Lecturer.cpp` | המרצה: מעתיק את מצב הלוח לרשת המאומנת ושולח את ההחלטות שלה כלחיצות |
 | `src/Presentation.h` | הממשק בין `main.cpp` לציור ולצליל |
 | `src/Rendering.cpp` | `RenderingSystem` והאפקטים הקצרים |
 | `src/Sound.cpp` | צלילים שנוצרים בקוד |
@@ -89,10 +95,12 @@ flowchart LR
 
 | שלב | מערכות | למה כאן |
 |---|---|---|
-| 1. פעולות השחקן | Input, ResourceCollection, UnitPlacement, UnitRemoval | שעות שנאספו זמינות לקנייה באותו עדכון |
+| 1. פעולות השחקן | `updateLecturer()` ואז Input, ResourceCollection, UnitPlacement, UnitRemoval | שעות שנאספו זמינות לקנייה באותו עדכון |
 | 2. יצירה ותנועה | ResourceGeneration, WaveSpawn, AssignmentAI, Movement | קודם בודקים מי חסום ורק אז מזיזים |
 | 3. מטרות ופגיעות | Coffee, LaneTarget, Shooting, ProjectileCollision, AssignmentAttack, Grade | מטלה שנפתרה כבר לא פוגעת ולא מורידה ממוצע |
 | 4. ניקוי ותוצאה | Cleanup, GameState | התוצאה נקבעת אחרי שהלוח נוקה |
+
+`updateLecturer()` היא פונקציה ולא מערכת. כשאין קריאה פעילה היא חוזרת מיד, ובזמן קריאה היא מחליפה את הלחיצות של השחקן בלחיצות של המרצה.
 
 `RenderingSystem` היא המערכת ה־17. היא רצה פעם אחת לכל תמונה ולא לכל עדכון. הפירוט המלא נמצא ב[מסמך המערכות](05-systems.md).
 
@@ -101,11 +109,30 @@ flowchart LR
 לדוגמה, לחיצה על משבצת כשכרטיס המתרגל בחור:
 
 1. `main.cpp` ממיר את מקום העכבר לקואורדינטות של 1200×675 וקורא ל־`queueInput`.
-2. `InputSystem` בודקת על מה לחצו, לפי הסדר: כפתור ההסרה, כרטיס, פריט שעות ולבסוף משבצת. היא רושמת בקשת `Place` ברכיב `PlayerInput`.
+2. `InputSystem` בודקת על מה לחצו, לפי הסדר: כפתור ההסרה, כפתור המרצה, כרטיס, פריט שעות ולבסוף משבצת. היא רושמת בקשת `Place` ברכיב `PlayerInput`.
 3. `UnitPlacementSystem` מוציאה את הבקשה מהתור, בודקת שהמשבצת פנויה ושיש מספיק שעות, מנכה את המחיר, יוצרת מתרגל ומוסיפה למשבצת את `Occupied`.
 4. היא מדווחת על אירוע `Placed`, והתצוגה משמיעה צליל ומציגה את המחיר.
 
 המערכות לא קוראות זו ל־`update()` של זו. הן מתקשרות דרך רכיבים.
+
+## המסלול של קריאה למרצה
+
+המרצה הוא **שחקן נוסף ולא חלק מהכללים**. הוא לא משנה רכיבים בעצמו, אלא שולח את אותן לחיצות שאדם היה שולח:
+
+</div>
+
+```mermaid
+flowchart LR
+  H["H or CALL"] --> C["callLecturer()<br/>30 s, once a wave"]
+  C --> U["updateLecturer()<br/>drops the player's clicks"]
+  U --> D["every half second:<br/>copyRound, observe, network"]
+  D --> Q["queueAction()<br/>card + tile clicks"]
+  Q --> I["InputSystem<br/>as usual"]
+```
+
+<div dir="rtl">
+
+היתרון: מחיר, משבצת תפוסה ואיסוף שעות נבדקים באותן מערכות, ולא נכתבו פעמיים. המצב שלו (כמה זמן נשאר ובאיזה גל כבר נקרא) נשמר במבנה רגיל ב־`Lecturer.cpp`, כי כל 32 הרכיבים שהמנוע מאפשר תפוסים. ההסבר על הרשת נמצא ב[מסמך על הסוכן](08-ai.md).
 
 ## מחזור החיים של ישות
 
@@ -135,6 +162,7 @@ flowchart LR
 | `Submitted` | מטלה חצתה את הקו | הנקודות שירדו |
 | `WaveStarted` | גל חדש התחיל, מהגל השני והלאה | מספר הגל, החל מ־0 |
 | `Won`, `Lost` | המשחק נגמר | הממוצע |
+| `LecturerCame`, `LecturerLeft` | המרצה נכנס או יצא | לא בשימוש |
 
 ## הרצה בלי גרפיקה
 
