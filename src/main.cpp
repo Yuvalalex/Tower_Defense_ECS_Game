@@ -2,6 +2,7 @@
 
 #include "Game.h"
 #include "GameConfig.h"
+#include "Lecturer.h"
 #include "Presentation.h"
 
 #include <SDL3/SDL.h>
@@ -54,6 +55,8 @@ int main(int, char**)
     const ArtSession art;
     if (!presentation::loadArt(rawRenderer, (base ? std::string(base) : std::string()) + "res/"))
         return fail("Could not load the images");
+    if (!loadLecturer((base ? std::string(base) : std::string()) + "res/lecturer.bin"))
+        SDL_Log("No lecturer in this game: could not read res/lecturer.bin");
     presentation::Sound sound;
 
     Screen screen = Screen::Title;
@@ -106,6 +109,9 @@ int main(int, char**)
                     break;
                 case SDL_SCANCODE_R:
                     if (screen == Screen::Playing) queueInput({RawInput::Kind::ToggleRemoval});
+                    break;
+                case SDL_SCANCODE_H:
+                    if (screen == Screen::Playing) queueInput({RawInput::Kind::CallLecturer});
                     break;
                 case SDL_SCANCODE_ESCAPE:
                     if (screen == Screen::Playing) queueInput({RawInput::Kind::Cancel});

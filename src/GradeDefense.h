@@ -214,7 +214,8 @@ struct GameStatus {
 };
 
 enum class GameEventType {
-    Placed, Removed, Denied, Collected, Fired, Hit, Solved, UnitHit, UnitLost, Submitted, WaveStarted, Won, Lost
+    Placed, Removed, Denied, Collected, Fired, Hit, Solved, UnitHit, UnitLost, Submitted, WaveStarted, Won, Lost,
+    LecturerCame, LecturerLeft
 };
 enum class DenyReason { NotEnoughHours, TileTaken, NothingToRemove };
 

@@ -43,12 +43,13 @@ struct Rect {
 };
 
 inline constexpr Rect RemoveButton{908.f, 114.f, 136.f, 32.f};
+inline constexpr Rect LecturerButton{160.f, 114.f, 126.f, 32.f};
 inline constexpr float CardWidth = 116.f, CardHeight = 64.f;
 constexpr Position cardPosition(UnitKind kind) { return {450.f + 119.f * static_cast<float>(kind), 69.f}; }
 
 // ---- sprites, in the order the renderer loads them
 enum SpriteId { TutorSprite, NoteTakerSprite, CoffeeSprite, HomeworkSprite, PopQuizSprite, FinalProjectSprite,
-                SolutionSprite, StudyHourSprite, SpriteCount };
+                SolutionSprite, StudyHourSprite, LecturerSprite, SpriteCount };
 
 // ---- defense units
 struct UnitSpec {
@@ -100,6 +101,11 @@ inline constexpr int ClockHours = 25;
 inline constexpr float StudyHourLifetime = 9.f;
 inline constexpr Collider StudyHourCollider{52.f, 52.f};
 inline constexpr float StudyHourSize = 36.f;
+
+// ---- phone a friend: a lecturer takes over for this long, once in every wave
+inline constexpr float LecturerSeconds = 30.f;
+inline constexpr float LecturerSpeed = 520.f; // Pixels per second. Only for show: units are placed at once.
+inline constexpr float LecturerSize = 118.f;
 
 // ---- the semester. Times are seconds from the start of the wave; entries are sorted by wave, then time.
 inline constexpr std::array WaveNames{"FIRST WEEK", "HOMEWORK SEASON", "POP QUIZ WEEK", "MIDTERMS", "FINALS WEEK"};
