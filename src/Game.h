@@ -24,7 +24,7 @@ void updateGame();
 
 // Raw player input, in logical pixels. InputSystem turns it into requests on the next update.
 struct RawInput {
-    enum class Kind { Click, SelectCard, ToggleRemoval, Cancel } kind;
+    enum class Kind { Click, SelectCard, ToggleRemoval, Cancel, CallLecturer } kind;
     float x{}, y{};
     UnitKind card{};
 };

@@ -12,8 +12,8 @@ set(BAGEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bagel" CACHE PATH "Folder
 option(GRADE_BUILD_GAME "Build the SDL game window" ON)
 
 # The rules and all systems except rendering. No SDL, so tests and training can run without graphics.
-add_library(grade_core STATIC src/GradeDefense.cpp src/Systems.cpp src/Game.cpp)
-target_include_directories(grade_core PUBLIC src "${BAGEL_DIR}")
+add_library(grade_core STATIC src/GradeDefense.cpp src/Systems.cpp src/Game.cpp src/Lecturer.cpp)
+target_include_directories(grade_core PUBLIC src "${BAGEL_DIR}" ai_training) # The lecturer runs the network of ai_training.
 if(MSVC)
     target_compile_options(grade_core PRIVATE /W4)
 else()
@@ -23,6 +23,7 @@ endif()
 enable_testing()
 add_executable(grade_tests tests/tests.cpp)
 target_link_libraries(grade_tests PRIVATE grade_core)
+target_compile_definitions(grade_tests PRIVATE LECTURER_FILE="${CMAKE_CURRENT_SOURCE_DIR}/res/lecturer.bin")
 add_test(NAME grade_tests COMMAND grade_tests)
 
 add_executable(grade_targeting_bench tests/targeting_bench.cpp)
@@ -51,6 +52,8 @@ if(GRADE_BUILD_GAME)
 
     add_executable(grade_defense src/main.cpp src/Rendering.cpp src/Sound.cpp)
     target_link_libraries(grade_defense PRIVATE grade_core SDL3_image::SDL3_image SDL3::SDL3)
+    file(GLOB resources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/res/*")
+    set_property(TARGET grade_defense APPEND PROPERTY LINK_DEPENDS ${resources}) # Copies res/ again when a file in it changes.
     add_custom_command(TARGET grade_defense POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/res" "$<TARGET_FILE_DIR:grade_defense>/res"
         COMMENT "Copying res/")

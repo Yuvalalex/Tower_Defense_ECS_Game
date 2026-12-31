@@ -76,6 +76,8 @@ void Sound::play(std::span<const GameEvent> events)
         case GameEventType::WaveStarted: tone(650.f, 0.3f); break;
         case GameEventType::Won: tone(1300.f, 0.4f); break;
         case GameEventType::Lost: tone(95.f, 0.6f); break;
+        case GameEventType::LecturerCame: tone(1500.f, 0.35f); break;
+        case GameEventType::LecturerLeft: tone(750.f, 0.25f); break;
         case GameEventType::Fired:
         case GameEventType::Hit: break;
         }

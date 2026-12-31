@@ -2,6 +2,7 @@
 
 #include "Engine.h"
 #include "GameConfig.h"
+#include "Lecturer.h"
 
 #include <vector>
 
@@ -57,6 +58,7 @@ void startGame(const GameSetup& setup)
 {
     clearWorld();
     clearQueuedInput();
+    resetLecturer();
     for (int row = 0; row < config::Rows; ++row) {
         createLane(row);
         for (int column = 0; column < config::Columns; ++column)
@@ -81,7 +83,8 @@ void updateGame()
         clearQueuedInput();
         return;
     }
-    // 1. Player actions.
+    // 1. Player actions. During a call the lecturer plays instead of the player.
+    updateLecturer();
     InputSystem::update();
     ResourceCollectionSystem::update();
     UnitPlacementSystem::update();
