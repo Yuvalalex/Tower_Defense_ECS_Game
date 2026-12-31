@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Game.h"
 #include "GameConfig.h"
+#include "Lecturer.h"
 
 #include <algorithm>
 #include <array>
@@ -313,6 +314,69 @@ void bothTargetSearchesAgree()
     });
 }
 
+void callHelp() { queueInput({RawInput::Kind::CallLecturer}); }
+
+void withoutANetworkThereIsNoLecturer()
+{
+    CHECK(!loadLecturer("no such file"));
+    startEmpty(500);
+    callHelp();
+    run(1.f);
+    CHECK(viewLecturer().state == LecturerState::Missing && units() == 0);
+}
+
+void lecturerPlaysForHalfAMinuteOnceInAWave()
+{
+    CHECK(loadLecturer(LECTURER_FILE));
+    startEmpty(1000);
+    CHECK(viewLecturer().state == LecturerState::Ready);
+    click(config::LecturerButton.x + 5.f, config::LecturerButton.y + 5.f);
+    updateGame();
+    CHECK(viewLecturer().state == LecturerState::Helping);
+    CHECK(gameEvents().size() == 1 && gameEvents()[0].type == GameEventType::LecturerCame);
+
+    // The player's own input is dropped: a click on REMOVE would otherwise change the mode.
+    clickRemove();
+    updateGame();
+    each(InputSystem::ControllerMask(), [](EntityId id) { CHECK(get<PlayerInput>(id).mode == InputMode::Placement); });
+
+    run(config::LecturerSeconds - 1.f);
+    CHECK(viewLecturer().state == LecturerState::Helping);
+    CHECK(units() > 0 && units() == occupiedTiles());
+    CHECK(viewGame().hours < 1000);
+    run(1.1f);
+    CHECK(viewLecturer().state == LecturerState::UsedThisWave);
+
+    const auto before = units();
+    callHelp(); // A second call in the same wave does nothing.
+    run(5.f);
+    CHECK(viewLecturer().state == LecturerState::UsedThisWave && units() == before);
+
+    startEmpty();
+    CHECK(viewLecturer().state == LecturerState::Ready); // A new round starts fresh.
+}
+
+void lecturerCollectsStudyHours()
+{
+    startEmpty();
+    callHelp();
+    run(config::BaseClock.remainingSeconds + 1.5f);
+    CHECK(viewGame().hours == config::ClockHours && all(InputSystem::CollectibleMask()).empty());
+}
+
+void lecturerComesBackInTheNextWave()
+{
+    static constexpr std::array Two{WaveSpawn{0, 0.f, AssignmentKind::Homework, 0},
+                                    WaveSpawn{1, 100.f, AssignmentKind::PopQuiz, 1}};
+    startGame({{Two.data(), Two.size()}, 0});
+    callHelp();
+    run(config::LecturerSeconds + 1.f);
+    CHECK(viewLecturer().state == (viewGame().wave == 0 ? LecturerState::UsedThisWave : LecturerState::Ready));
+    each(WaveSpawnSystem::AssignmentMask(), [](EntityId id) { get<Health>(id).current = 0; });
+    run(0.1f);
+    CHECK(viewGame().wave == 1 && viewLecturer().state == LecturerState::Ready);
+}
+
 // ---- whole rounds, played through the same clicks a person makes
 
 struct Result {
@@ -427,6 +491,10 @@ int main()
     nextWaveWaitsForAClearBoard();
     destroyedEntitiesLeaveNoDataBehind();
     bothTargetSearchesAgree();
+    withoutANetworkThereIsNoLecturer();
+    lecturerPlaysForHalfAMinuteOnceInAWave();
+    lecturerCollectsStudyHours();
+    lecturerComesBackInTheNextWave();
     doingNothingLoses();
     sensiblePlayWins();
     std::printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);

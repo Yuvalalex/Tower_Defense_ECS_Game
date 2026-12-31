@@ -42,7 +42,16 @@ int main(int argc, char** argv) {
     // Training seeds stay below 2^40; evaluate.cpp uses seeds above it, so test games are never trained on.
     const auto restart = [&](Env& e) {
         e.useNet = rival && e.rng.below(2);     // With a network as opponent, half of the games are against it.
-        e.game.reset(e.rng.next() >> 24, o.enemy || e.useNet, o.gap);
+        do {
+            e.game.reset(e.rng.next() >> 24, o.enemy || e.useNet, o.gap);
+            // Half of the player's games start from a board that a beginner has played on for up to 200 seconds,
+            // because in the game the agent takes over in the middle of somebody else's round.
+            if (o.enemy || e.useNet || e.rng.below(2)) break;
+            for (int left = e.rng.below(400); left > 0 && e.game.state == State::Running; --left) {
+                e.game.defAct(beginnerDefender(e.game, e.rng));
+                e.game.tick();
+            }
+        } while (e.game.state != State::Running);
     };
     for (int i = 0; i < Envs; ++i) { envs[i].rng = Rng(o.seed * 1'000'003 + i); restart(envs[i]); }
 

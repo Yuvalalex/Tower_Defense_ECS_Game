@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Game.h"
 #include "GameConfig.h"
+#include "Lecturer.h"
 #include "Presentation.h"
 
 #include <SDL3_image/SDL_image.h>
@@ -167,7 +168,7 @@ PlayerInput playerInput()
 
 void drawTiles(const PlayerInput& input)
 {
-    if (state.frame.screen != Screen::Playing) return;
+    if (state.frame.screen != Screen::Playing || viewLecturer().state == LecturerState::Helping) return;
     const int hoverRow = config::rowAt(state.frame.mouseY), hoverColumn = config::columnAt(state.frame.mouseX);
     each(RenderingSystem::TileMask(), [&](EntityId id) {
         const auto cell = get<GridCell>(id);
@@ -287,6 +288,19 @@ void drawStudyHours(EntityId id)
     image(sheet(get<Renderable>(id).spriteId), {position.x - size / 2, y - size / 2, size, size}, alpha);
 }
 
+void drawLecturer()
+{
+    const auto lecturer = viewLecturer();
+    if (lecturer.state != LecturerState::Helping) return;
+    const float x = lecturer.position.x, y = lecturer.position.y, t = state.frame.seconds;
+    glow(x, y - 4.f, 150.f, {190, 150, 255, 130});
+    figure(config::LecturerSprite, lecturer.walking ? static_cast<int>(t * 10.f) % 4 : 4, x, y + 36.f, config::LecturerSize);
+    const std::string left = std::to_string(static_cast<int>(std::ceil(lecturer.secondsLeft))) + "s";
+    const float width = textWidth(left, 1.6f) + 12.f;
+    fill({x - width / 2, y - 76.f, width, 20.f}, {43, 34, 51, 235});
+    centered(left, x, y - 72.f, 1.6f, lecturer.secondsLeft > 5.f ? Gold : Coral);
+}
+
 // ---------------------------------------------------------------- effects
 
 struct Popup {
@@ -314,6 +328,8 @@ std::optional<Popup> popupFor(const GameEvent& e)
         case DenyReason::NothingToRemove: return Popup{"NOTHING TO REMOVE", Coral, 1.4f};
         }
         return std::nullopt;
+    case GameEventType::LecturerCame: return Popup{"THE LECTURER TAKES OVER!", Gold, 2.4f};
+    case GameEventType::LecturerLeft: return Popup{"YOUR TURN AGAIN", Gold, 1.7f};
     default: return std::nullopt;
     }
 }
@@ -336,6 +352,9 @@ void drawEffect(const Effect& effect)
         break;
     case GameEventType::Removed:
         figure(e.value, 0, e.x, e.y + 32.f - 60.f * age, config::UnitSize, faded(White, 1.f - age / 0.5f));
+        break;
+    case GameEventType::LecturerLeft:
+        figure(config::LecturerSprite, 5, e.x, e.y + 36.f - 40.f * age, config::LecturerSize, faded(White, 1.f - age / 0.8f));
         break;
     case GameEventType::Submitted:
         if (age < 0.5f) fill({config::SubmissionLineX - 10.f, e.y - 42.f, 20.f, 84.f}, faded(Red, 0.8f - age / 0.6f));
@@ -394,6 +413,21 @@ void drawCards(const PlayerInput& input, int hours)
     });
 }
 
+void drawLecturerButton()
+{
+    constexpr auto Button = config::LecturerButton;
+    const auto lecturer = viewLecturer();
+    if (lecturer.state == LecturerState::Missing) return;
+    const bool ready = lecturer.state == LecturerState::Ready, helping = lecturer.state == LecturerState::Helping;
+    fill({Button.x, Button.y, Button.width, Button.height},
+         ready ? SDL_Color{34, 110, 60, 255} : helping ? SDL_Color{123, 63, 160, 255} : SDL_Color{70, 64, 78, 255});
+    outline({Button.x, Button.y, Button.width, Button.height}, ready || helping ? Gold : Ink, 2);
+    if (helping) // The time that is left.
+        fill({Button.x, Button.y + Button.height - 5.f, Button.width * lecturer.secondsLeft / config::LecturerSeconds, 5.f}, Gold);
+    centered(ready ? "CALL [H]" : helping ? "HELPING..." : "NEXT WAVE", Button.x + Button.width / 2, Button.y + 11.f, 1.4f,
+             ready || helping ? Cream : SDL_Color{170, 164, 178, 255});
+}
+
 void drawPanels(const PlayerInput& input)
 {
     const auto view = viewGame();
@@ -446,7 +480,9 @@ void drawPanels(const PlayerInput& input)
     outline({Button.x, Button.y, Button.width, Button.height}, removing ? Cream : Ink, 2);
     centered(removing ? "REMOVING..." : "REMOVE [R]", Button.x + Button.width / 2, Button.y + 11.f, 1.4f, Cream);
 
-    centered("1 2 3: CHOOSE UNIT    CLICK A TILE: PLACE    CLICK CLOCKS: COLLECT HOURS    R: REMOVE    P: PAUSE    M: SOUND",
+    drawLecturerButton();
+
+    centered("1 2 3: CHOOSE UNIT    CLICK A TILE: PLACE    CLICK CLOCKS: COLLECT HOURS    R: REMOVE    H: CALL THE LECTURER    P: PAUSE    M: SOUND",
              ScreenWidth / 2, 602.f, 1.f, {70, 42, 20, 255});
 }
 
@@ -470,7 +506,8 @@ void drawMessages()
     if (state.frame.screen == Screen::Title) {
         drawBanner("GRADE DEFENSE", Gold,
                    {"KEEP YOUR AVERAGE AT 60 OR MORE ALL SEMESTER", "TUTORS SOLVE ASSIGNMENTS IN THEIR LANE",
-                    "NOTE TAKERS GIVE STUDY HOURS - CLICK TO COLLECT", "COFFEE MACHINES SPEED UP NEARBY TUTORS", "", "CLICK TO START"});
+                    "NOTE TAKERS GIVE STUDY HOURS - CLICK TO COLLECT", "COFFEE MACHINES SPEED UP NEARBY TUTORS", "STUCK? PRESS H: A LECTURER PLAYS FOR YOU", "ONCE IN EVERY WAVE, FOR 30 SECONDS", "",
+                    "CLICK TO START"});
         return;
     }
     if (state.frame.screen == Screen::Paused) {
@@ -520,6 +557,7 @@ void RenderingSystem::update()
     for (const auto id : units) drawUnit(id);
     for (const auto id : assignments) drawAssignment(id);
     for (const auto id : solutions) drawSolution(id);
+    drawLecturer();
     for (const auto& effect : state.effects) drawEffect(effect);
     for (const auto id : pickups) drawStudyHours(id);
     for (const auto& effect : state.effects) drawPopup(effect);
@@ -544,7 +582,8 @@ bool loadArt(SDL_Renderer* renderer, const std::string& directory)
     state.art.halo = load("light_halo.png");
     // Same order as config::SpriteId.
     constexpr std::array<const char*, config::SpriteCount> Names{"tutor.png", "note_taker.png", "coffee_machine.png", "homework.png",
-                                                                 "pop_quiz.png", "final_project.png", "solution.png", "study_hour.png"};
+                                                                 "pop_quiz.png", "final_project.png", "solution.png", "study_hour.png",
+                                                                 "lecturer.png"};
     state.art.sprites.clear();
     for (const char* name : Names) state.art.sprites.push_back(load(name));
     if (ok) SDL_SetTextureBlendMode(state.art.halo.get(), SDL_BLENDMODE_ADD);

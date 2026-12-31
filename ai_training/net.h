@@ -60,7 +60,9 @@ struct Net {
             const float* w = q + wp() + i * out;
             float* gw = g + wp() + i * out;
             const float h = s.h2[i];
+#ifdef _OPENMP
 #pragma omp simd reduction(+ : sum)
+#endif
             for (int k = 0; k < out; ++k) { sum += dLogits[k] * w[k]; gw[k] += h * dLogits[k]; }
             g[wv() + i] += h * dValue;
             d2[i] = sum;
@@ -74,7 +76,9 @@ struct Net {
             const float* w = q + w2() + i * H;
             float* gw = g + w2() + i * H;
             const float h = s.h1[i];
+#ifdef _OPENMP
 #pragma omp simd reduction(+ : sum)
+#endif
             for (int j = 0; j < H; ++j) { sum += d2[j] * w[j]; gw[j] += h * d2[j]; }
             d1[i] = sum;
         }

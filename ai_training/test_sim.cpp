@@ -1,41 +1,57 @@
-// Checks the simulator's rules, its agreement with the mockup, and the network's gradients.
+// Checks the simulator's rules, its agreement with the game, and the network's gradients.
 #undef NDEBUG
 #include <cassert>
 #include <cstdio>
 #include "net.h"
+#include "Game.h"
+#include "Lecturer.h"
 using namespace gd;
 
-// The scripted round of partB/mm.cpp. Its self test ends in a loss with average 57, 5 solved and 3 late.
-static Game mockupRound() {
-    Game g;
-    g.hours = 50; g.waveStart = 0; g.waves = 2;
-    constexpr int start[][3]{{1, 0, 0}, {0, 0, 2}, {1, 1, 0}, {0, 1, 2}, {0, 2, 1}, {1, 3, 0}, {1, 4, 1}, {0, 4, 2}};
-    float note = 1.f;
-    for (const auto& [k, r, c] : start) {
-        g.place(k, r * Cols + c);
-        if (k == NoteTaker) { g.grid[r * Cols + c].timer = note; note += 1.1f; }
-    }
-    g.schedule = {{0, 0.3f, 0, 0}, {0, 1.6f, 1, 3}, {0, 2.6f, 0, 4}, {0, 4.0f, 1, 1},
-                  {1, 0.2f, 2, 2}, {1, 1.0f, 0, 3}, {1, 2.5f, 1, 4}, {1, 3.5f, 0, 0}};
-    struct Click { float t; int kind, row, col; };
-    constexpr Click clicks[]{{1.4f, 2, 1, 1}, {6.6f, 2, 1, 1}, {15.f, 0, 2, 3}, {18.f, 1, 3, 0}, {21.f, -1, 4, 1}};
-    std::size_t next = 0;
-    while (g.state == State::Running) {
-        for (; next < 5 && g.now >= clicks[next].t; ++next) {
-            const auto& c = clicks[next];
-            if (c.kind < 0) g.grid[c.row * Cols + c.col].health = 0;
-            else g.defAct(1 + c.kind * Cells + c.row * Cols + c.col);
+// Plays one round in the simulator, repeats the same decisions in the game itself, and compares the two.
+struct Outcome { float seconds; int average, solved, late; bool won; };
+template <class Player>
+static bool sameRound(const char* name, Player player) {
+    namespace real = grade_defense;
+    Game g; g.reset(0, false);
+    g.schedule.clear();
+    for (const auto& e : cfg::Semester) g.schedule.push_back({static_cast<int>(e.wave), e.timeSeconds, static_cast<int>(e.kind), e.row});
+    std::vector<int> actions;
+    while (g.state == State::Running) { actions.push_back(player(g)); g.defAct(actions.back()); g.tick(); }
+    const Outcome sim{g.now, g.average, g.solved, g.crossed, g.state == State::Won};
+
+    real::startGame();
+    Outcome game{};
+    int denied = 0;
+    for (std::size_t update = 0; real::viewGame().state == real::RoundState::Running; ++update) {
+        real::queuePickups();
+        if (update % 60 == 0 && update / 60 < actions.size()) real::queueAction(actions[update / 60]);
+        real::updateGame();
+        game.seconds += cfg::FixedStep;
+        for (const auto& e : real::gameEvents()) {
+            game.solved += e.type == real::GameEventType::Solved;
+            game.late += e.type == real::GameEventType::Submitted;
+            denied += e.type == real::GameEventType::Denied;
         }
-        g.step();
-        assert(g.hours >= 0);
     }
-    return g;
+    game.average = real::viewGame().average;
+    game.won = real::viewGame().state == real::RoundState::Won;
+    const bool same = sim.won == game.won && sim.average == game.average && std::abs(sim.seconds - game.seconds) < 3.f;
+    std::printf("%-12s sim: %s %.1fs average %d solved %d late %d | game: %s %.1fs average %d solved %d late %d, %d denied%s\n", name,
+                sim.won ? "won" : "lost", sim.seconds, sim.average, sim.solved, sim.late,
+                game.won ? "won" : "lost", game.seconds, game.average, game.solved, game.late, denied, same ? "" : "  <- differs");
+    return same;
 }
 
 int main() {
-    const Game mock = mockupRound();
-    std::printf("mockup round here: ends at %.2fs, average %d, solved %d, late %d\n", mock.now, mock.average, mock.solved, mock.crossed);
-    assert(mock.state == State::Lost && mock.average == 57 && mock.crossed == 3);
+    assert(sameRound("idle", [](const Game&) { return 0; }));
+    sameRound("heuristic", heuristicDefender);
+    int same = 0;
+    for (int seed = 0; seed < 40; ++seed) {
+        Rng clicks(seed);
+        same += sameRound(("beginner " + std::to_string(seed)).c_str(), [&](const Game& g) { return beginnerDefender(g, clicks); });
+    }
+    std::printf("%d of 40 beginner rounds end the same way in the simulator and in the game\n", same);
+    assert(same >= 30);                        // One click denied half a second apart can change the rest of a round.
 
     Rng rng(5);
     for (int i = 0; i < 300; ++i) {            // Random play from both sides never breaks a rule.
@@ -50,11 +66,12 @@ int main() {
         assert((g.state == State::Lost) == (g.average < PassGrade));
         assert(g.state != State::Won || g.tasks.empty());
     }
-    for (int w = 0; w < Waves; ++w) {          // Scripted waves spend the enemy's budget and no more.
-        Game g; g.reset(77, false);
-        int spent = 0;
-        for (const auto& s : g.schedule) if (s.wave == w) spent += Tasks[s.kind].cost;
-        assert(spent <= WaveBudget[w] && spent > WaveBudget[w] - CheapestTask);
+    for (int seed = 0; seed < 50; ++seed) {    // Every schedule keeps the semester's assignments, wave by wave.
+        Game g; g.reset(seed, false);
+        int count[Waves][Kinds]{};
+        for (const auto& e : cfg::Semester) ++count[e.wave][static_cast<int>(e.kind)];
+        for (const auto& e : g.schedule) { --count[e.wave][e.kind]; assert(e.row >= 0 && e.row < Rows && e.time >= 0); }
+        for (const auto& wave : count) for (int left : wave) assert(left == 0);
     }
     {                                          // Limited sight hides an assignment until a unit is close enough.
         Game g; g.place(Tutor, 2 * Cols + 1);

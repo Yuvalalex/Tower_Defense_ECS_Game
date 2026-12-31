@@ -3,6 +3,7 @@
 #include "Engine.h"
 #include "Game.h"
 #include "GameConfig.h"
+#include "Lecturer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -98,6 +99,10 @@ void applyClick(PlayerInput& input, float x, float y)
         toggleRemoval(input);
         return;
     }
+    if (config::LecturerButton.contains(x, y)) {
+        callLecturer();
+        return;
+    }
 
     std::optional<EntityId> card;
     each(InputSystem::CardMask(), [&](EntityId id) {
@@ -147,6 +152,7 @@ void InputSystem::update()
                 switch (raw.kind) {
                 case RawInput::Kind::Click: applyClick(input, raw.x, raw.y); break;
                 case RawInput::Kind::ToggleRemoval: toggleRemoval(input); break;
+                case RawInput::Kind::CallLecturer: callLecturer(); break;
                 case RawInput::Kind::SelectCard:
                     each(CardMask(), [&](EntityId card) {
                         if (get<UnitType>(card).kind == raw.card) toggleCard(input, card);

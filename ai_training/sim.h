@@ -1,40 +1,45 @@
 // Grade Defense without graphics: the smallest version of the rules an agent can train on.
-// Values and update order follow partB/mm.cpp and PRD.md. Differences are listed in README.md.
+// Values come from src/GameConfig.h and the update order from src/Game.cpp. Differences are listed in README.md.
 #pragma once
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include "GameConfig.h"
 
 namespace gd {
-constexpr int Rows = 5, Cols = 9, Cells = Rows * Cols, Kinds = 3;
-constexpr float Step = 1.f / 30.f;      // The mockup uses 1/120; test_sim checks that the outcome matches.
+namespace cfg = grade_defense::config;
+constexpr int Rows = cfg::Rows, Cols = cfg::Columns, Cells = Rows * Cols, Kinds = 3;
+constexpr float Step = 1.f / 30.f;      // The game uses 1/120; test_sim checks that the outcome matches.
 constexpr int StepsPerTick = 15;        // Both sides may act once per tick, every half second.
 constexpr float TickSeconds = StepsPerTick * Step;
-constexpr float LineX = 150.f, SpawnX = 1172.f, Width = 1200.f, CellW = 110.f;
-constexpr float columnX(int c) { return 205.f + CellW * c; }
+constexpr float LineX = cfg::SubmissionLineX, SpawnX = cfg::SpawnX, CellW = cfg::ColumnWidth;
+constexpr float columnX(int c) { return cfg::columnX(c); }
 
 enum Unit { Tutor, NoteTaker, Coffee };
 enum Task { Homework, PopQuiz, FinalProject };
 
-constexpr int UnitCost[Kinds]{100, 50, 75};
-constexpr int UnitHealth[Kinds]{6, 4, 9};
-constexpr float TutorInterval = 1.6f, SolutionSpeed = 430.f, SolutionLife = 2.4f;
-constexpr float NoteInterval = 12.f, ClockInterval = 9.f, CoffeeMultiplier = 1.8f;
-constexpr int HoursPerItem = 25;
+constexpr int UnitCost[Kinds]{cfg::UnitSpecs[0].cost, cfg::UnitSpecs[1].cost, cfg::UnitSpecs[2].cost};
+constexpr int UnitHealth[Kinds]{cfg::UnitSpecs[0].health, cfg::UnitSpecs[1].health, cfg::UnitSpecs[2].health};
+constexpr float PickupDelay = 1.f;      // Study hours reach the bank this long after they appear.
 
-struct TaskSpec { float speed; int health, bite; float biteInterval; int penalty; float size; int cost; };
-// `cost` is new: what the enemy pays from its wave budget (PRD section 9 suggests a budget per wave).
-constexpr TaskSpec Tasks[Kinds]{{60, 7, 1, 1.0f, 10, 118, 3}, {115, 3, 1, 0.7f, 8, 100, 2}, {50, 40, 2, 1.1f, 25, 162, 10}};
+struct TaskSpec { float speed; int health, bite; float biteInterval; int penalty; float width; int cost; };
+constexpr TaskSpec taskSpec(int kind, int cost) {
+    const auto& t = cfg::AssignmentSpecs[static_cast<std::size_t>(kind)];
+    return {t.speed, t.health, t.attack.damage, t.attack.intervalSeconds, t.penalty, t.collider.width, cost};
+}
+// `cost` is not in the game: what an enemy agent pays from its wave budget (PRD section 9 suggests one).
+constexpr TaskSpec Tasks[Kinds]{taskSpec(Homework, 3), taskSpec(PopQuiz, 2), taskSpec(FinalProject, 10)};
 constexpr int CheapestTask = 2;
 
-constexpr int StartHours = 200, PassGrade = 60;
-constexpr int Waves = 5;
+constexpr int StartHours = cfg::StartHours, PassGrade = grade_defense::Average{}.passingGrade;
+constexpr int Waves = static_cast<int>(cfg::Semester.back().wave) + 1;
 constexpr int WaveBudget[Waves]{3, 6, 10, 15, 21};
-constexpr float WaveWindow = 20.f;      // The enemy must spend a wave's budget within this time.
-constexpr float FirstWaveDelay = 10.f;
-constexpr float MaxSeconds = 400.f;     // A stalled round ends here and does not count as a win.
+constexpr float WaveWindow = 20.f;      // An enemy agent must spend a wave's budget within this time.
+constexpr float FirstWaveDelay = 10.f;  // Only against an enemy agent.
+constexpr float WaveSpan = 50.f;        // Scales the wave clock that an agent sees.
+constexpr float MaxSeconds = 600.f;     // A stalled round ends here and does not count as a win.
 
 constexpr int DefActions = 1 + Kinds * Cells;   // 0 = wait, else 1 + kind * Cells + row * Cols + column.
 constexpr int EnemyActions = 1 + Kinds * Rows;  // 0 = wait, else 1 + kind * Rows + row.
@@ -56,7 +61,7 @@ struct Rng {
 
 struct Defender { int kind = -1, health = 0; float timer = 0, boost = 1; };
 struct Assignment { int kind, row; float x; int health; int blocker = -1; float biteTimer = 0; bool ended = false; };
-struct Solution { int row; float x, muzzle, age; };
+struct Solution { int row; float x, age; };
 struct Spawn { int wave; float time; int kind, row; };
 enum class State { Running, Won, Lost, TimedOut };
 
@@ -64,7 +69,7 @@ class Game {
 public:
     float now = 0;
     int hours = StartHours, average = 100, wave = 0, waves = Waves;
-    float waveStart = FirstWaveDelay;
+    float waveStart = 0;
     int budget = WaveBudget[0];
     State state = State::Running;
     float enemyGap = 0, lastSend = -100.f; // Handicap: least time between two sends of an enemy agent.
@@ -72,38 +77,42 @@ public:
     std::array<Defender, Cells> grid{};
     std::vector<Assignment> tasks;
     std::vector<Solution> solutions;
+    static_assert(cfg::ClockHours == cfg::NoteTakerProducer.hoursPerCycle, "income keeps times only");
     std::vector<float> income;          // Times at which study hours get collected.
     std::vector<Spawn> schedule;
     std::size_t nextSpawn = 0;
-    float clockTimer = 3.f;
+    float clockTimer = cfg::BaseClock.remainingSeconds;
     int solved = 0, crossed = 0;
 
     void reset(std::uint64_t seed, bool enemyIsAgent, float gap = 0) {
         *this = Game{};
         enemyGap = gap;
         agentEnemy = enemyIsAgent;
-        if (!enemyIsAgent) makeSchedule(seed);
+        if (enemyIsAgent) waveStart = FirstWaveDelay;
+        else makeSchedule(seed);
     }
 
-    // Random waves that spend exactly the budget a trained enemy gets.
+    // The game's own semester in one game of eight. Otherwise its lanes are shuffled within each wave, and in half
+    // of those games every lane is random and the times move by up to 3 seconds.
     void makeSchedule(std::uint64_t seed) {
         Rng rng(seed * 7919 + 17);
-        for (int w = 0; w < Waves; ++w) {
-            const std::size_t first = schedule.size();
-            for (int left = WaveBudget[w]; left >= CheapestTask;) {
-                const int k = rng.below(Kinds);
-                if (Tasks[k].cost > left || (k == FinalProject && w < 2)) continue;
-                left -= Tasks[k].cost;
-                schedule.push_back({w, rng.uniform() * WaveWindow, k, rng.below(Rows)});
-            }
-            std::sort(schedule.begin() + static_cast<long>(first), schedule.end(),
-                      [](const Spawn& a, const Spawn& b) { return a.time < b.time; });
+        const bool exact = rng.below(8) == 0, loose = rng.below(2) == 0;
+        int lanes[Waves][Rows];
+        for (auto& wave : lanes)
+            for (int r = 0; r < Rows; ++r) { const int j = rng.below(r + 1); wave[r] = wave[j]; wave[j] = r; }
+        for (const auto& e : cfg::Semester) {
+            Spawn s{static_cast<int>(e.wave), e.timeSeconds, static_cast<int>(e.kind), e.row};
+            if (!exact) s.row = loose ? rng.below(Rows) : lanes[s.wave][s.row];
+            if (!exact && loose) s.time = std::max(0.f, s.time + 6.f * rng.uniform() - 3.f);
+            schedule.push_back(s);
         }
+        std::sort(schedule.begin(), schedule.end(),
+                  [](const Spawn& a, const Spawn& b) { return a.wave != b.wave ? a.wave < b.wave : a.time < b.time; });
     }
 
     bool canPlace(int kind, int cell) const { return hours >= UnitCost[kind] && grid[cell].kind < 0; }
     void place(int kind, int cell) {
-        grid[cell] = {kind, UnitHealth[kind], kind == Tutor ? 0.4f : NoteInterval, 1.f};
+        grid[cell] = {kind, UnitHealth[kind], kind == Tutor ? cfg::TutorShooter.remainingSeconds : cfg::NoteTakerProducer.remainingSeconds, 1.f};
     }
     void defAct(int action) {
         if (action <= 0) return;
@@ -141,10 +150,10 @@ private:
     void spawn(int kind, int row) { tasks.push_back({kind, row, SpawnX, Tasks[kind].health}); }
 
     void resources() {
-        std::erase_if(income, [&](float t) { if (now < t) return false; hours += HoursPerItem; return true; });
-        if ((clockTimer -= Step) <= 0) { clockTimer += ClockInterval; income.push_back(now + 2.5f); }
+        std::erase_if(income, [&](float t) { if (now < t) return false; hours += cfg::ClockHours; return true; });
+        if ((clockTimer -= Step) <= 0) { clockTimer += cfg::BaseClock.intervalSeconds; income.push_back(now + PickupDelay); }
         for (auto& d : grid)
-            if (d.kind == NoteTaker && (d.timer -= Step) <= 0) { d.timer += NoteInterval; income.push_back(now + 1.6f); }
+            if (d.kind == NoteTaker && (d.timer -= Step) <= 0) { d.timer += cfg::NoteTakerProducer.intervalSeconds; income.push_back(now + PickupDelay); }
     }
 
     bool waveSpawned() const {
@@ -167,46 +176,45 @@ private:
 
     void taskAI() {
         for (auto& a : tasks) {
-            if (a.blocker >= 0) continue;
-            const float reach = 34.f + Tasks[a.kind].size * 0.12f;
+            const float reach = (cfg::UnitCollider.width + Tasks[a.kind].width) / 2;
+            int blocker = -1;                   // The nearest unit it touches and has not passed.
             for (int c = 0; c < Cols; ++c) {
                 const float gap = a.x - columnX(c);
-                if (grid[a.row * Cols + c].kind >= 0 && gap >= 0 && gap <= reach) {
-                    a.blocker = a.row * Cols + c;
-                    a.biteTimer = Tasks[a.kind].biteInterval * 0.5f;
-                    break;
-                }
+                if (grid[a.row * Cols + c].kind >= 0 && gap >= 0 && gap <= reach) blocker = a.row * Cols + c;
             }
+            if (blocker >= 0 && blocker != a.blocker) a.biteTimer = Tasks[a.kind].biteInterval * 0.5f;
+            a.blocker = blocker;
         }
     }
 
     void movement() {
         for (auto& a : tasks) if (a.blocker < 0) a.x -= Tasks[a.kind].speed * Step;
-        for (auto& s : solutions) s.x += SolutionSpeed * Step;
+        for (auto& s : solutions) s.x += cfg::TutorShooter.projectileSpeed * Step;
     }
 
     void coffee() {
+        constexpr int Radius = cfg::CoffeeMachineAura.radiusInCells;
         for (auto& d : grid) d.boost = 1.f;
         for (int m = 0; m < Cells; ++m) {
             if (grid[m].kind != Coffee) continue;
             const int row = m / Cols, col = m % Cols;
-            for (int r = std::max(0, row - 1); r <= std::min(Rows - 1, row + 1); ++r)
-                for (int c = std::max(0, col - 1); c <= std::min(Cols - 1, col + 1); ++c) grid[r * Cols + c].boost = CoffeeMultiplier;
+            for (int r = std::max(0, row - Radius); r <= std::min(Rows - 1, row + Radius); ++r)
+                for (int c = std::max(0, col - Radius); c <= std::min(Cols - 1, col + Radius); ++c) grid[r * Cols + c].boost = cfg::CoffeeMachineAura.rateMultiplier;
         }
     }
 
     void shooting() {
         std::array<float, Rows> furthest;
         furthest.fill(-1.f);
-        for (const auto& a : tasks) if (a.x < Width - 20.f) furthest[a.row] = std::max(furthest[a.row], a.x);
+        for (const auto& a : tasks) if (a.x <= cfg::ShootingLimitX) furthest[a.row] = std::max(furthest[a.row], a.x);
         for (int i = 0; i < Cells; ++i) {
             auto& d = grid[i];
             if (d.kind != Tutor) continue;
             d.timer = std::max(0.f, d.timer - Step * d.boost);
             const float x = columnX(i % Cols);
-            if (d.timer > 0 || furthest[i / Cols] <= x) continue;
-            solutions.push_back({i / Cols, x + 34.f, x + 34.f, 0.f});
-            d.timer = TutorInterval;
+            if (d.timer > 0 || furthest[i / Cols] < x) continue;
+            solutions.push_back({i / Cols, x + cfg::MuzzleOffsetX, 0.f});
+            d.timer = cfg::TutorShooter.intervalSeconds;
         }
     }
 
@@ -214,11 +222,11 @@ private:
         std::erase_if(solutions, [&](const Solution& s) {
             Assignment* first = nullptr;
             for (auto& a : tasks) {
-                const float half = Tasks[a.kind].size * 0.2f;
-                if (!a.ended && a.row == s.row && a.x + half >= s.muzzle && std::abs(a.x - s.x) <= half && (!first || a.x < first->x)) first = &a;
+                const float reach = (cfg::SolutionCollider.width + Tasks[a.kind].width) / 2;
+                if (!a.ended && a.row == s.row && std::abs(a.x - s.x) <= reach && (!first || a.x < first->x)) first = &a;
             }
             if (!first) return false;
-            if (--first->health <= 0) { first->ended = true; ++solved; }
+            if ((first->health -= cfg::TutorShooter.damage) <= 0) { first->ended = true; ++solved; }
             return true;
         });
     }
@@ -245,7 +253,7 @@ private:
         for (auto& a : tasks) if (a.blocker >= 0 && grid[a.blocker].health <= 0) a.blocker = -1;
         for (auto& d : grid) if (d.kind >= 0 && d.health <= 0) d = {};
         std::erase_if(tasks, [](const Assignment& a) { return a.ended; });
-        std::erase_if(solutions, [](Solution& s) { return (s.age += Step) >= SolutionLife; });
+        std::erase_if(solutions, [](Solution& s) { return (s.age += Step) >= cfg::SolutionLifetime; });
     }
 
     void gameState() {
@@ -285,9 +293,9 @@ inline void observe(const Game& g, int sight, float* o) {
     s[0] = std::min(g.hours / 200.f, 3.f);
     s[1] = (g.average - PassGrade) / 40.f;
     s[2] = static_cast<float>(g.wave) / (Waves - 1);
-    s[3] = std::clamp((g.now - g.waveStart) / WaveWindow, -1.f, 2.f);
+    s[3] = std::clamp((g.now - g.waveStart) / WaveSpan, -1.f, 2.f);
     s[4] = g.agentEnemy ? g.budget / 21.f : 0.f;
-    s[5] = g.hours >= 50; s[6] = g.hours >= 75; s[7] = g.hours >= 100;
+    s[5] = g.hours >= UnitCost[NoteTaker]; s[6] = g.hours >= UnitCost[Coffee]; s[7] = g.hours >= UnitCost[Tutor];
 }
 
 inline void defMask(const Game& g, std::uint8_t* m) {
