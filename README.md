@@ -42,13 +42,13 @@ cmake --build build --config Release
 
 ## המנוע bagel
 
-`third_party/bagel_standin/bagel.h` הוא **תחליף זמני** למנוע של הקורס, עם הפונקציות שהקוד משתמש בהן בלבד. למעבר למנוע האמיתי:
+המשחק רץ על `third_party/bagel/bagel.h`, המנוע של הקורס, Copyright (C) 2026 Moshe Sulamy. הקובץ הועתק מהפרויקט הציבורי [yuvalSig/breakout-assignment3](https://github.com/yuvalSig/breakout-assignment3) (commit `117de21`), ולא ישירות מהריפו של הקורס, ולכן ייתכן שהוא שונה מהגרסה העדכנית. השינוי היחיד שלנו בו: `MaxComponents` עלה מ־14 ל־32, כי במשחק יש 32 רכיבים.
 
-```sh
-cmake -B build -DBAGEL_DIR=/path/to/folder/with/bagel.h
-```
+- **גבול:** `Mask::bit` תומך ב־32 רכיבים לכל היותר, וכולם בשימוש. רכיב נוסף מצריך שינוי במנוע, והקומפילציה נעצרת עם הודעה.
+- **שמות האחסון:** "דליל" במסמך האפיון הוא `PackedStorage` במנוע, ו"דחוס" הוא `SparseStorage` (ברירת המחדל).
+- **מחיקה:** בהגדרות ברירת המחדל המנוע לא מנקה את `PackedStorage` כשמוחקים ישות, ולכן `engine::destroy` מסירה קודם את הרכיבים.
 
-אם השמות במנוע שונים, מתאימים את `src/Engine.h` ואת פונקציות היצירה והאחסון ב־`src/GradeDefense.*`.
+למעבר לגרסה אחרת של המנוע: `cmake -B build -DBAGEL_DIR=/path/to/folder/with/bagel.h`. מי שבנה את המשחק לפני החלפת המנוע צריך למחוק את תיקיית `build`.
 
 ## תוספת על מסמך האפיון
 

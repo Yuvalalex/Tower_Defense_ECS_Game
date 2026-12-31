@@ -12,7 +12,7 @@
 #include <vector>
 
 using namespace grade_defense;
-using bagel::EntityId;
+using EntityId = bagel::id_type;
 using engine::each;
 using engine::get;
 

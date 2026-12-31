@@ -17,7 +17,7 @@
 namespace grade_defense {
 namespace {
 
-using bagel::EntityId;
+using EntityId = bagel::id_type;
 using engine::each;
 using engine::get;
 using engine::matches;

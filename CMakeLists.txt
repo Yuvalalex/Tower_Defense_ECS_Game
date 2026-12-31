@@ -8,7 +8,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release)
 endif()
 
-set(BAGEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bagel_standin" CACHE PATH "Folder that contains bagel.h")
+set(BAGEL_DIR "${CMAKE_CURRENT_SOURCE_DIR}/third_party/bagel" CACHE PATH "Folder that contains bagel.h")
 option(GRADE_BUILD_GAME "Build the SDL game window" ON)
 
 # The rules and all systems except rendering. No SDL, so tests and training can run without graphics.
