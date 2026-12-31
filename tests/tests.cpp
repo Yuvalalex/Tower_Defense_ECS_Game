@@ -10,7 +10,7 @@
 #include <vector>
 
 using namespace grade_defense;
-using bagel::EntityId;
+using EntityId = bagel::id_type;
 using engine::each;
 using engine::get;
 
@@ -285,6 +285,17 @@ void nextWaveWaitsForAClearBoard()
     CHECK(viewGame().nextEvent == 2 && assignments() == 1);
 }
 
+void destroyedEntitiesLeaveNoDataBehind()
+{
+    startEmpty();
+    const auto shot = [] { return createProjectile({200.f, 200.f}, {}, config::SolutionCollider, {1}, {1.f}); };
+    const auto first = shot();
+    for (int i = 0; i < 1000; ++i) engine::destroy(shot());
+    const auto last = shot();
+    CHECK(&get<Lifetime>(last) - &get<Lifetime>(first) == 1); // Still next to each other in packed storage.
+    CHECK(!engine::matches(last, CoffeeSystem::TutorMask()));
+}
+
 void bothTargetSearchesAgree()
 {
     startEmpty();
@@ -414,6 +425,7 @@ int main()
     losingIsImmediateEvenOnTheLastAssignment();
     sixtyStillPasses();
     nextWaveWaitsForAClearBoard();
+    destroyedEntitiesLeaveNoDataBehind();
     bothTargetSearchesAgree();
     doingNothingLoses();
     sensiblePlayWins();

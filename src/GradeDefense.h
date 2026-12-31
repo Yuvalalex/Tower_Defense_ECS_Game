@@ -1,9 +1,20 @@
 #pragma once
 
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdlib>
+#include <optional>
+
+// bagel.h uses std::max, std::countr_zero and realloc without including their headers, so it comes after them.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define __attribute__(attributes) // bagel.h marks its registration objects with a GCC/Clang attribute.
+#endif
 #include "bagel.h"
 
-#include <cstddef>
-#include <optional>
+// Storage names in bagel: PackedStorage keeps values contiguous (the design document's "sparse" components),
+// SparseStorage is an array indexed by entity id (the document's "dense" components, bagel's default),
+// and TaggedStorage holds no data.
 
 namespace grade_defense {
 
@@ -18,8 +29,8 @@ inline constexpr std::size_t InputQueueCapacity = 32;
 
 struct InputRequest {
     InputAction action;
-    bagel::EntityId targetId; // Tile or collectible.
-    std::optional<bagel::EntityId> cardId{}; // Selection at the time of placement.
+    bagel::id_type targetId; // Tile or collectible.
+    std::optional<bagel::id_type> cardId{}; // Selection at the time of placement.
 };
 
 struct WaveSpawn {
@@ -29,7 +40,7 @@ struct WaveSpawn {
     int row;
 };
 
-// Preferred storage: Dense; most visible entities have world coordinates.
+// Preferred storage: Sparse; most visible entities have world coordinates.
 struct Position {
     float x{};
     float y{};
@@ -38,13 +49,13 @@ struct Position {
 // Preferred storage: Tag; identifies board tiles even when defenders also have a GridCell.
 struct TileTag {};
 
-// Preferred storage: Sparse; only tiles and placed defenders use board coordinates.
+// Preferred storage: Packed; only tiles and placed defenders use board coordinates.
 struct GridCell {
     int row;
     int column;
 };
 
-// Preferred storage: Dense; most entities on the board are drawn.
+// Preferred storage: Sparse; most entities on the board are drawn.
 struct Renderable {
     int spriteId{-1}; // Placeholder until a sprite is assigned.
     int frame{};
@@ -52,25 +63,25 @@ struct Renderable {
     float height{};
 };
 
-// Preferred storage: Dense; moving assignments and solutions are updated every frame.
+// Preferred storage: Sparse; moving assignments and solutions are updated every frame.
 struct Velocity {
     float xPerSecond;
     float yPerSecond;
 };
 
-// Preferred storage: Dense; all defenders and assignments take damage.
+// Preferred storage: Sparse; all defenders and assignments take damage.
 struct Health {
     int current;
     int maximum;
 };
 
-// Preferred storage: Dense; most interactive entities need hit testing.
+// Preferred storage: Sparse; most interactive entities need hit testing.
 struct Collider {
     float width;
     float height;
 };
 
-// Preferred storage: Sparse; only solutions and study hours expire.
+// Preferred storage: Packed; only solutions and study hours expire.
 struct Lifetime {
     float remainingSeconds;
 };
@@ -81,7 +92,7 @@ struct DefenderTag {};
 // Preferred storage: Tag; identifies incoming assignments without storing data.
 struct AssignmentTag {};
 
-// Preferred storage: Sparse; only tutors shoot solutions.
+// Preferred storage: Packed; only tutors shoot solutions.
 struct Shooter {
     float intervalSeconds;
     float projectileSpeed;
@@ -89,115 +100,115 @@ struct Shooter {
     float remainingSeconds{};
 };
 
-// Preferred storage: Sparse; only flying solutions carry impact damage.
+// Preferred storage: Packed; only flying solutions carry impact damage.
 struct Projectile {
     int damage;
 };
 
-// Preferred storage: Sparse; only note takers generate study hours.
+// Preferred storage: Packed; only note takers generate study hours.
 struct StudyProducer {
     int hoursPerCycle;
     float intervalSeconds;
     float remainingSeconds{intervalSeconds};
 };
 
-// Preferred storage: Sparse; only coffee machines affect nearby tutors.
+// Preferred storage: Packed; only coffee machines affect nearby tutors.
 struct CoffeeAura {
     int radiusInCells;
     float rateMultiplier;
 };
 
-// Preferred storage: Sparse; only tutors in range have this temporary bonus.
+// Preferred storage: Packed; only tutors in range have this temporary bonus.
 struct CoffeeBoost {
     float rateMultiplier;
 };
 
-// Preferred storage: Sparse; only assignments remember a blocker.
+// Preferred storage: Packed; only assignments remember a blocker.
 struct AssignmentAI {
     AssignmentState state{AssignmentState::Moving};
-    std::optional<bagel::EntityId> blockerId{};
+    std::optional<bagel::id_type> blockerId{};
 };
 
-// Preferred storage: Sparse; only assignments attack at close range.
+// Preferred storage: Packed; only assignments attack at close range.
 struct MeleeAttack {
     int damage;
     float intervalSeconds;
     float remainingSeconds{};
 };
 
-// Preferred storage: Sparse; only assignments can lower the average.
+// Preferred storage: Packed; only assignments can lower the average.
 struct GradePenalty {
     int points;
 };
 
-// Preferred storage: Sparse; only study hour pickups carry a reward.
+// Preferred storage: Packed; only study hour pickups carry a reward.
 struct Collectible {
     int hours;
 };
 
-// Preferred storage: Sparse; one entity holds the shared balance.
+// Preferred storage: Packed; one entity holds the shared balance.
 struct ResourceBank {
     int hours{};
 };
 
-// Preferred storage: Sparse; only the bank times free study hours.
+// Preferred storage: Packed; only the bank times free study hours.
 struct StudyClock {
     float intervalSeconds;
     float remainingSeconds{intervalSeconds};
 };
 
-// Preferred storage: Sparse; only selection cards display a price.
+// Preferred storage: Packed; only selection cards display a price.
 struct UnitCost {
     int hours;
 };
 
-// Preferred storage: Sparse; only cards specify which unit to place.
+// Preferred storage: Packed; only cards specify which unit to place.
 struct UnitType {
     UnitKind kind;
 };
 
-// Preferred storage: Sparse; one controller holds the input queue.
+// Preferred storage: Packed; one controller holds the input queue.
 struct PlayerInput {
-    std::optional<bagel::EntityId> selectedCardId{};
+    std::optional<bagel::id_type> selectedCardId{};
     InputMode mode{InputMode::Placement};
     InputRequest pending[InputQueueCapacity]{};
     std::size_t pendingCount{};
 };
 
-// Preferred storage: Sparse; only occupied tiles reference a defender.
+// Preferred storage: Packed; only occupied tiles reference a defender.
 struct Occupied {
-    bagel::EntityId defenderId;
+    bagel::id_type defenderId;
 };
 
-// Preferred storage: Sparse; one target per lane is cached.
+// Preferred storage: Packed; one target per lane is cached.
 struct LaneTarget {
     int row;
-    std::optional<bagel::EntityId> assignmentId{};
+    std::optional<bagel::id_type> assignmentId{};
 };
 
 // Preferred storage: Tag; identifies the wave manager without storing data.
 struct WaveSpawner {};
 
-// Preferred storage: Sparse; only the manager references the ordered spawn list.
+// Preferred storage: Packed; only the manager references the ordered spawn list.
 struct WaveSchedule {
     const WaveSpawn* entries{}; // The caller keeps this array alive for the game.
     std::size_t count{};
 };
 
-// Preferred storage: Sparse; only the manager tracks the current wave.
+// Preferred storage: Packed; only the manager tracks the current wave.
 struct WaveProgress {
     std::size_t currentWave{};
     float elapsedSeconds{};
     std::size_t nextEvent{};
 };
 
-// Preferred storage: Sparse; one entity holds the semester average.
+// Preferred storage: Packed; one entity holds the semester average.
 struct Average {
     int current{100};
     int passingGrade{60};
 };
 
-// Preferred storage: Sparse; one entity tracks the result.
+// Preferred storage: Packed; one entity tracks the result.
 struct GameStatus {
     RoundState state{RoundState::Running};
 };
@@ -216,7 +227,7 @@ struct GameEvent {
 
 inline constexpr std::size_t EventQueueCapacity = 128;
 
-// Preferred storage: Sparse; one entity reports what happened in the last update.
+// Preferred storage: Packed; one entity reports what happened in the last update.
 // Not part of the design document: only sound and visual effects read it, no rule depends on it.
 struct EventQueue {
     GameEvent events[EventQueueCapacity]{};
@@ -344,7 +355,7 @@ struct RenderingSystem {
     static void update();
 };
 
-bagel::EntityId createTutor(
+bagel::id_type createTutor(
     Position position,
     GridCell cell,
     Health health,
@@ -354,7 +365,7 @@ bagel::EntityId createTutor(
     std::optional<CoffeeBoost> boost = {}
 );
 
-bagel::EntityId createNoteTaker(
+bagel::id_type createNoteTaker(
     Position position,
     GridCell cell,
     Health health,
@@ -363,7 +374,7 @@ bagel::EntityId createNoteTaker(
     Renderable visual = {}
 );
 
-bagel::EntityId createCoffeeMachine(
+bagel::id_type createCoffeeMachine(
     Position position,
     GridCell cell,
     Health health,
@@ -372,7 +383,7 @@ bagel::EntityId createCoffeeMachine(
     Renderable visual = {}
 );
 
-bagel::EntityId createAssignment(
+bagel::id_type createAssignment(
     Position position,
     Velocity velocity,
     Health health,
@@ -382,7 +393,7 @@ bagel::EntityId createAssignment(
     Renderable visual = {}
 );
 
-bagel::EntityId createProjectile(
+bagel::id_type createProjectile(
     Position position,
     Velocity velocity,
     Collider collider,
@@ -391,7 +402,7 @@ bagel::EntityId createProjectile(
     Renderable visual = {}
 );
 
-bagel::EntityId createStudyHours(
+bagel::id_type createStudyHours(
     Position position,
     Collider collider,
     Collectible reward,
@@ -399,17 +410,17 @@ bagel::EntityId createStudyHours(
     Renderable visual = {}
 );
 
-bagel::EntityId createBoardTile(
+bagel::id_type createBoardTile(
     GridCell cell,
     Renderable visual = {},
     std::optional<Occupied> occupied = {}
 );
 
-bagel::EntityId createLane(int row);
+bagel::id_type createLane(int row);
 
-bagel::EntityId createResourceBank(StudyClock clock, ResourceBank bank = {});
+bagel::id_type createResourceBank(StudyClock clock, ResourceBank bank = {});
 
-bagel::EntityId createUnitCard(
+bagel::id_type createUnitCard(
     UnitType type,
     UnitCost cost,
     Position position,
@@ -417,151 +428,151 @@ bagel::EntityId createUnitCard(
     Renderable visual = {}
 );
 
-bagel::EntityId createPlayerController();
+bagel::id_type createPlayerController();
 
-bagel::EntityId createWaveManager(WaveSchedule schedule);
+bagel::id_type createWaveManager(WaveSchedule schedule);
 
-bagel::EntityId createGameState(Average average = {});
+bagel::id_type createGameState(Average average = {});
 
-bagel::EntityId createEventQueue();
+bagel::id_type createEventQueue();
 
 } // namespace grade_defense
 
 namespace bagel {
 
 template <>
-struct StoreType<grade_defense::TileTag> {
-    using Type = TaggedStore<grade_defense::TileTag>;
+struct Storage<grade_defense::TileTag> {
+    using type = TaggedStorage<grade_defense::TileTag>;
 };
 
 template <>
-struct StoreType<grade_defense::GridCell> {
-    using Type = SparseStore<grade_defense::GridCell>;
+struct Storage<grade_defense::GridCell> {
+    using type = PackedStorage<grade_defense::GridCell>;
 };
 
 template <>
-struct StoreType<grade_defense::Lifetime> {
-    using Type = SparseStore<grade_defense::Lifetime>;
+struct Storage<grade_defense::Lifetime> {
+    using type = PackedStorage<grade_defense::Lifetime>;
 };
 
 template <>
-struct StoreType<grade_defense::DefenderTag> {
-    using Type = TaggedStore<grade_defense::DefenderTag>;
+struct Storage<grade_defense::DefenderTag> {
+    using type = TaggedStorage<grade_defense::DefenderTag>;
 };
 
 template <>
-struct StoreType<grade_defense::AssignmentTag> {
-    using Type = TaggedStore<grade_defense::AssignmentTag>;
+struct Storage<grade_defense::AssignmentTag> {
+    using type = TaggedStorage<grade_defense::AssignmentTag>;
 };
 
 template <>
-struct StoreType<grade_defense::Shooter> {
-    using Type = SparseStore<grade_defense::Shooter>;
+struct Storage<grade_defense::Shooter> {
+    using type = PackedStorage<grade_defense::Shooter>;
 };
 
 template <>
-struct StoreType<grade_defense::Projectile> {
-    using Type = SparseStore<grade_defense::Projectile>;
+struct Storage<grade_defense::Projectile> {
+    using type = PackedStorage<grade_defense::Projectile>;
 };
 
 template <>
-struct StoreType<grade_defense::StudyProducer> {
-    using Type = SparseStore<grade_defense::StudyProducer>;
+struct Storage<grade_defense::StudyProducer> {
+    using type = PackedStorage<grade_defense::StudyProducer>;
 };
 
 template <>
-struct StoreType<grade_defense::CoffeeAura> {
-    using Type = SparseStore<grade_defense::CoffeeAura>;
+struct Storage<grade_defense::CoffeeAura> {
+    using type = PackedStorage<grade_defense::CoffeeAura>;
 };
 
 template <>
-struct StoreType<grade_defense::CoffeeBoost> {
-    using Type = SparseStore<grade_defense::CoffeeBoost>;
+struct Storage<grade_defense::CoffeeBoost> {
+    using type = PackedStorage<grade_defense::CoffeeBoost>;
 };
 
 template <>
-struct StoreType<grade_defense::AssignmentAI> {
-    using Type = SparseStore<grade_defense::AssignmentAI>;
+struct Storage<grade_defense::AssignmentAI> {
+    using type = PackedStorage<grade_defense::AssignmentAI>;
 };
 
 template <>
-struct StoreType<grade_defense::MeleeAttack> {
-    using Type = SparseStore<grade_defense::MeleeAttack>;
+struct Storage<grade_defense::MeleeAttack> {
+    using type = PackedStorage<grade_defense::MeleeAttack>;
 };
 
 template <>
-struct StoreType<grade_defense::GradePenalty> {
-    using Type = SparseStore<grade_defense::GradePenalty>;
+struct Storage<grade_defense::GradePenalty> {
+    using type = PackedStorage<grade_defense::GradePenalty>;
 };
 
 template <>
-struct StoreType<grade_defense::Collectible> {
-    using Type = SparseStore<grade_defense::Collectible>;
+struct Storage<grade_defense::Collectible> {
+    using type = PackedStorage<grade_defense::Collectible>;
 };
 
 template <>
-struct StoreType<grade_defense::ResourceBank> {
-    using Type = SparseStore<grade_defense::ResourceBank>;
+struct Storage<grade_defense::ResourceBank> {
+    using type = PackedStorage<grade_defense::ResourceBank>;
 };
 
 template <>
-struct StoreType<grade_defense::StudyClock> {
-    using Type = SparseStore<grade_defense::StudyClock>;
+struct Storage<grade_defense::StudyClock> {
+    using type = PackedStorage<grade_defense::StudyClock>;
 };
 
 template <>
-struct StoreType<grade_defense::UnitCost> {
-    using Type = SparseStore<grade_defense::UnitCost>;
+struct Storage<grade_defense::UnitCost> {
+    using type = PackedStorage<grade_defense::UnitCost>;
 };
 
 template <>
-struct StoreType<grade_defense::UnitType> {
-    using Type = SparseStore<grade_defense::UnitType>;
+struct Storage<grade_defense::UnitType> {
+    using type = PackedStorage<grade_defense::UnitType>;
 };
 
 template <>
-struct StoreType<grade_defense::PlayerInput> {
-    using Type = SparseStore<grade_defense::PlayerInput>;
+struct Storage<grade_defense::PlayerInput> {
+    using type = PackedStorage<grade_defense::PlayerInput>;
 };
 
 template <>
-struct StoreType<grade_defense::Occupied> {
-    using Type = SparseStore<grade_defense::Occupied>;
+struct Storage<grade_defense::Occupied> {
+    using type = PackedStorage<grade_defense::Occupied>;
 };
 
 template <>
-struct StoreType<grade_defense::LaneTarget> {
-    using Type = SparseStore<grade_defense::LaneTarget>;
+struct Storage<grade_defense::LaneTarget> {
+    using type = PackedStorage<grade_defense::LaneTarget>;
 };
 
 template <>
-struct StoreType<grade_defense::WaveSpawner> {
-    using Type = TaggedStore<grade_defense::WaveSpawner>;
+struct Storage<grade_defense::WaveSpawner> {
+    using type = TaggedStorage<grade_defense::WaveSpawner>;
 };
 
 template <>
-struct StoreType<grade_defense::WaveSchedule> {
-    using Type = SparseStore<grade_defense::WaveSchedule>;
+struct Storage<grade_defense::WaveSchedule> {
+    using type = PackedStorage<grade_defense::WaveSchedule>;
 };
 
 template <>
-struct StoreType<grade_defense::WaveProgress> {
-    using Type = SparseStore<grade_defense::WaveProgress>;
+struct Storage<grade_defense::WaveProgress> {
+    using type = PackedStorage<grade_defense::WaveProgress>;
 };
 
 template <>
-struct StoreType<grade_defense::Average> {
-    using Type = SparseStore<grade_defense::Average>;
+struct Storage<grade_defense::Average> {
+    using type = PackedStorage<grade_defense::Average>;
 };
 
 template <>
-struct StoreType<grade_defense::GameStatus> {
-    using Type = SparseStore<grade_defense::GameStatus>;
+struct Storage<grade_defense::GameStatus> {
+    using type = PackedStorage<grade_defense::GameStatus>;
 };
 
 template <>
-struct StoreType<grade_defense::EventQueue> {
-    using Type = SparseStore<grade_defense::EventQueue>;
+struct Storage<grade_defense::EventQueue> {
+    using type = PackedStorage<grade_defense::EventQueue>;
 };
 
 } // namespace bagel

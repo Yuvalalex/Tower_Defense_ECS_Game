@@ -8,7 +8,7 @@
 namespace grade_defense {
 namespace {
 
-using bagel::EntityId;
+using EntityId = bagel::id_type;
 using engine::each;
 using engine::get;
 
@@ -16,7 +16,7 @@ template <class... Components>
 bagel::Mask maskOf()
 {
     bagel::MaskBuilder builder;
-    (builder.set(bagel::ComponentInfo<Components>::Index), ...);
+    (builder.template set<Components>(), ...);
     return builder.build();
 }
 

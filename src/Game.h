@@ -54,11 +54,11 @@ struct TargetingStats {
 TargetingStats& targetingStats();
 
 // Full search: the assignment closest to the submission line that is still in front of x.
-std::optional<bagel::EntityId> searchTarget(int row, float x);
+std::optional<bagel::id_type> searchTarget(int row, float x);
 // Uses the lane leader found by LaneTargetSystem, and searches only when the leader has passed x.
-std::optional<bagel::EntityId> sharedTarget(std::optional<bagel::EntityId> leader, int row, float x);
+std::optional<bagel::id_type> sharedTarget(std::optional<bagel::id_type> leader, int row, float x);
 
-bagel::EntityId spawnUnit(UnitKind kind, GridCell cell);
-bagel::EntityId spawnAssignment(AssignmentKind kind, int row);
+bagel::id_type spawnUnit(UnitKind kind, GridCell cell);
+bagel::id_type spawnAssignment(AssignmentKind kind, int row);
 
 } // namespace grade_defense

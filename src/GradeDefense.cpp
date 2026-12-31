@@ -8,7 +8,7 @@ template <class... Components>
 bagel::Mask makeMask()
 {
     bagel::MaskBuilder builder;
-    (builder.set(bagel::ComponentInfo<Components>::Index), ...);
+    (builder.template set<Components>(), ...);
     return builder.build();
 }
 
@@ -274,7 +274,7 @@ bagel::Mask RenderingSystem::SpawnerMask()
     return makeMask<WaveProgress, WaveSchedule>();
 }
 
-bagel::EntityId createTutor(
+bagel::id_type createTutor(
     Position position,
     GridCell cell,
     Health health,
@@ -298,7 +298,7 @@ bagel::EntityId createTutor(
     return entity.id;
 }
 
-bagel::EntityId createNoteTaker(
+bagel::id_type createNoteTaker(
     Position position,
     GridCell cell,
     Health health,
@@ -318,7 +318,7 @@ bagel::EntityId createNoteTaker(
     return entity.id;
 }
 
-bagel::EntityId createCoffeeMachine(
+bagel::id_type createCoffeeMachine(
     Position position,
     GridCell cell,
     Health health,
@@ -338,7 +338,7 @@ bagel::EntityId createCoffeeMachine(
     return entity.id;
 }
 
-bagel::EntityId createAssignment(
+bagel::id_type createAssignment(
     Position position,
     Velocity velocity,
     Health health,
@@ -361,7 +361,7 @@ bagel::EntityId createAssignment(
     return entity.id;
 }
 
-bagel::EntityId createProjectile(
+bagel::id_type createProjectile(
     Position position,
     Velocity velocity,
     Collider collider,
@@ -380,7 +380,7 @@ bagel::EntityId createProjectile(
     return entity.id;
 }
 
-bagel::EntityId createStudyHours(
+bagel::id_type createStudyHours(
     Position position,
     Collider collider,
     Collectible reward,
@@ -397,7 +397,7 @@ bagel::EntityId createStudyHours(
     return entity.id;
 }
 
-bagel::EntityId createBoardTile(
+bagel::id_type createBoardTile(
     GridCell cell,
     Renderable visual,
     std::optional<Occupied> occupied
@@ -413,14 +413,14 @@ bagel::EntityId createBoardTile(
     return entity.id;
 }
 
-bagel::EntityId createLane(int row)
+bagel::id_type createLane(int row)
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, LaneTarget{row});
     return entity.id;
 }
 
-bagel::EntityId createResourceBank(StudyClock clock, ResourceBank bank)
+bagel::id_type createResourceBank(StudyClock clock, ResourceBank bank)
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, bank);
@@ -428,7 +428,7 @@ bagel::EntityId createResourceBank(StudyClock clock, ResourceBank bank)
     return entity.id;
 }
 
-bagel::EntityId createUnitCard(
+bagel::id_type createUnitCard(
     UnitType type,
     UnitCost cost,
     Position position,
@@ -445,14 +445,14 @@ bagel::EntityId createUnitCard(
     return entity.id;
 }
 
-bagel::EntityId createPlayerController()
+bagel::id_type createPlayerController()
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, PlayerInput{});
     return entity.id;
 }
 
-bagel::EntityId createWaveManager(WaveSchedule schedule)
+bagel::id_type createWaveManager(WaveSchedule schedule)
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, WaveSpawner{});
@@ -461,7 +461,7 @@ bagel::EntityId createWaveManager(WaveSchedule schedule)
     return entity.id;
 }
 
-bagel::EntityId createGameState(Average average)
+bagel::id_type createGameState(Average average)
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, average);
@@ -469,7 +469,7 @@ bagel::EntityId createGameState(Average average)
     return entity.id;
 }
 
-bagel::EntityId createEventQueue()
+bagel::id_type createEventQueue()
 {
     const auto entity = bagel::World::createEntity();
     bagel::World::addComponent(entity, EventQueue{});

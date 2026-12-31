@@ -10,7 +10,7 @@
 namespace grade_defense {
 namespace {
 
-using bagel::EntityId;
+using EntityId = bagel::id_type;
 using config::FixedStep;
 using engine::each;
 using engine::get;
